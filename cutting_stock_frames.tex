@@ -1,0 +1,272 @@
+% =====================================================================
+%  Cutting stock, comparison and conclusion frames (Alice)
+%  Paste into the main presentation in place of the current
+%  "Cutting stock", "Comparison" and "Conclusion" sections, or \input it.
+%  Needs: amsmath, amssymb, booktabs (see the preamble of preview.tex).
+% =====================================================================
+
+\section{Cutting stock}
+
+% ---------------------------------------------------------------------
+\begin{frame}{Cutting stock: the problem}
+  \begin{itemize}
+    \item Cut pieces from rolls, using as few rolls as possible
+      \begin{itemize}
+        \item rolls of width $L = 1000$; 50 item types, lengths $\ell_i \in [100, 800]$, demands $n_i$
+      \end{itemize}
+    \item Pattern $p$ = one way to cut one roll: $a_{ip}$ pieces of item $i$, with $\sum_i \ell_i\, a_{ip} \le L$
+    \item Gilmore--Gomory master problem: one variable $x_p$ per pattern (rolls cut with $p$)
+      \[
+        \min \sum_{p} x_p
+        \quad \text{s.t.} \quad
+        \sum_{p} a_{ip}\, x_p \ge n_i \;\; (i = 1, \dots, m),
+        \qquad x_p \ge 0
+      \]
+      \vspace{-1.2em}
+      \begin{itemize}
+        \item far too many patterns to list $\Rightarrow$ column generation
+      \end{itemize}
+    \item Our instances: same 50 lengths every time, only the demand changes
+      \begin{itemize}
+        \item demand = base $\times$ lognormal noise ($\sigma = 0.5$); 1{,}000 train / 20 validation / 100 test
+      \end{itemize}
+  \end{itemize}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}{Cutting stock: why the UC bound does not work}
+  \begin{itemize}
+    \item Prices $\pi_i$ = value of one piece of item $i$, in rolls
+      \begin{itemize}
+        \item value of pattern $p$: $a_p^\top \pi$; reduced cost: $1 - a_p^\top \pi$
+      \end{itemize}
+    \item UC: each generator picks exactly one schedule (convexity row)
+      \begin{itemize}
+        \item each subproblem is bounded $\Rightarrow$ $q(y)$ is finite
+      \end{itemize}
+    \item Cutting stock: no convexity row, a pattern can be used any number of times
+      \[
+        \mathcal{L}(\pi) = n^\top \pi + \min_{x \ge 0} \sum_{p} \big(1 - a_p^\top \pi\big)\, x_p
+        =
+        \begin{cases}
+          n^\top \pi & \text{if } a_p^\top \pi \le 1 \text{ for all } p\\
+          -\infty & \text{otherwise}
+        \end{cases}
+      \]
+    \item During CG, a pattern is added \emph{because} $a_p^\top \pi > 1$
+      \begin{itemize}
+        \item so the Lagrangian bound is almost always $-\infty$: useless to measure a warm start
+      \end{itemize}
+  \end{itemize}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}{Cutting stock: Farley's bound}
+  \begin{columns}[T]
+    \begin{column}{0.58\textwidth}
+      \begin{itemize}
+        \item Feasible: $a_p^\top \pi \le 1 \;\forall p$ $\Rightarrow$ $n^\top \pi \le \text{OPT}$
+        \item Best pattern value (pricing knapsack):
+          \[ z(\pi) = \max_{a \in \mathbb{Z}^m_{\ge 0}} \{\, \pi^\top a : \ell^\top a \le L \,\} \]
+        \item Divide prices by $z(\pi)$: best pattern worth 1 $\Rightarrow$ feasible
+          \[ \mathrm{LB}(\pi) = \frac{n^\top \pi}{\max\big(1, z(\pi)\big)} \]
+        \item Free (same knapsack); plays the role of $q(y)$
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.38\textwidth}
+      \small
+      Example: $L = 10$, four pieces of length 6, four of length 4. Optimum = 4 rolls.
+      \vspace{0.6em}
+
+      \begin{tabular}{@{}lccc@{}}
+        \toprule
+        $\pi$ & $z(\pi)$ & $n^\top \pi$ & LB \\
+        \midrule
+        $(0.5, 0.5)$ & 1.0 & 4.0 & 4.0 \\
+        $(0.6, 0.6)$ & 1.2 & \alert{4.8} & 4.0 \\
+        $(0.2, 0.2)$ & 0.4 & 1.6 & 1.6 \\
+        \bottomrule
+      \end{tabular}
+      \vspace{0.6em}
+
+      $n^\top \pi = 4.8 > 4$: not a bound.\\
+      $4.8 / 1.2 = 4$: Farley fixes it.
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}{Cutting stock: the column generation algorithm}
+  \begin{itemize}
+    \item Start: one homogeneous pattern per item ($\lfloor L / \ell_i \rfloor$ copies of $i$); centre $\bar\pi = \pi_0$
+  \end{itemize}
+  \begin{enumerate}
+    \item Master (stabilised dual) $\Rightarrow$ prices $\pi$
+      \[
+        \max_{\pi \ge 0} \; n^\top \pi - \tfrac{\mu}{2} \lVert \pi - \bar\pi \rVert^2
+        \quad \text{s.t.} \quad a_p^\top \pi \le 1 \;\; (p \text{ in the master})
+      \]
+      \vspace{-1.2em}
+    \item One integer knapsack (dynamic programming) $\Rightarrow$ best pattern $a^*$, value $z(\pi)$
+    \item Farley bound $\mathrm{LB}(\pi)$; if it improved, move the centre $\bar\pi \leftarrow \pi$
+    \item Add $a^*$ to the master if $z(\pi) > 1$; stop when master value $-$ best LB $\le \varepsilon$
+  \end{enumerate}
+  \begin{itemize}
+    \item Same code as UC; changed: no convexity rows, slack cost 1, $\mu$ capped
+    \item Key difference: \alert{1 new column per iteration} (UC: up to 200)
+  \end{itemize}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}{Cutting stock: the warm starts we tested}
+  \begin{itemize}
+    \item Baselines
+      \begin{itemize}
+        \item cold start: $\pi_0 = 0$
+        \item LPR: duals of Kantorovich's LP relaxation (weak: $\approx \sum_i \ell_i n_i / L$)
+        \item homogeneous master: duals with only the starting patterns
+      \end{itemize}
+    \item Reuse similar training instances
+      \begin{itemize}
+        \item column pre-population: patterns of the $K$ nearest instances, $K \in \{10, 30, 70\}$
+        \item nearest neighbour: optimal prices of the $k$ nearest, $k \in \{1, 2, 4, 8, 16\}$
+      \end{itemize}
+    \item Regression on optimal prices: random forest, single-sampling network
+    \item Double sampling: maximise Farley's bound directly
+      \begin{itemize}
+        \item exact slope (only one knapsack, no sampling of generators):
+          $\displaystyle \nabla \mathrm{LB}(\pi) = \frac{n - \mathrm{LB}(\pi)\, a^*}{z(\pi)}$
+      \end{itemize}
+  \end{itemize}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}{Cutting stock: results}
+  \begin{columns}[T]
+    \begin{column}{0.56\textwidth}
+      \footnotesize
+      \begin{tabular}{@{}lrr@{}}
+        \toprule
+        Method & Start gap (\%) & Iterations \\
+        \midrule
+        Cold start & 100 & 41.3 \\
+        LPR (Kantorovich) & 11.34 & 47.6 \\
+        Homogeneous master & 18.64 & 39.9 \\
+        Column pre-population & 0.647 & \alert{2.6} \\
+        Nearest neighbour & \alert{0.288} & 6.0 \\
+        Random forest & 0.301 & 23.0 \\
+        Network, single sampling & 3.956 & 40.4 \\
+        Network, double sampling & 0.307 & 40.9 \\
+        \bottomrule
+      \end{tabular}
+
+      \vspace{0.5em}
+      100 test instances. Gap $= 100 \times (\mathrm{ref} - \mathrm{LB}(\pi_0)) / \mathrm{ref}$;
+      iterations of CG to reach 0.1\% of ref.
+    \end{column}
+    \begin{column}{0.40\textwidth}
+      \begin{itemize}
+        \item LPR weak: 11\%, more iterations than cold start
+        \item Good starting bounds: NN, forest, double sampling $\le 0.31\%$
+        \item Few saved iterations: only pre-population (2.6) and NN (6.0)
+        \item \alert{Good bound $\neq$ fewer iterations}
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\section{Comparison}
+
+% ---------------------------------------------------------------------
+\begin{frame}{When and why the warm starts help}
+  \small
+  \begin{center}
+  \begin{tabular}{@{}lcc@{}}
+    \toprule
+    & Unit commitment & Cutting stock \\
+    \midrule
+    Pricing problems per iteration & 200 MILPs & 1 knapsack \\
+    New columns per iteration & up to 200 & 1 \\
+    CG iterations per training instance & 12.3 & 47.8 \\
+    Optimal prices equal to 0 & 17\% & 52\% \\
+    Distinct optimal price vectors (of 1{,}000) & 1{,}000 & 24 \\
+    Table 2: LPR / best learned gap & 0.122\% / 0.094\% & 11.34\% / 0.288\% \\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+  \normalsize
+  \begin{itemize}
+    \item UC: better start $\Rightarrow$ fewer iterations (200 near-optimal schedules at once)
+    \item Cutting stock: no link; the optimal patterns must still be built one by one
+    \item Only pre-population gives the master many columns at once
+  \end{itemize}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}{Why regression and double sampling fail on cutting stock}
+  \begin{itemize}
+    \item Optimal prices form a staircase
+      \begin{itemize}
+        \item 24 distinct price vectors in 1{,}000 instances; 52\% of prices are 0
+        \item nearest neighbour returns a real step, often the right one
+        \item regression averages between steps $\Rightarrow$ good bound, wrong patterns
+        \item UC prices vary smoothly (1{,}000 distinct vectors): regression works there
+      \end{itemize}
+    \item Farley's bound ignores the price scale
+      \[
+        \mathrm{LB}(c\,\pi) = \frac{c\, n^\top \pi}{c\, z(\pi)} = \mathrm{LB}(\pi)
+        \quad (c\, z(\pi) \ge 1)
+        \qquad \Rightarrow \qquad
+        \nabla \mathrm{LB}(\pi)^\top \pi = 0
+      \]
+      \vspace{-1.2em}
+      \begin{itemize}
+        \item double-sampling prices $\approx 77\times$ too large (mean $z(\pi_0) \approx 77$)
+        \item bound still good (0.31\%), poor CG start (40.9 iterations)
+      \end{itemize}
+  \end{itemize}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}{Limitations and future work}
+  \begin{itemize}
+    \item Training data: 1{,}000 vs 25{,}660 instances
+      \begin{itemize}
+        \item learning curve 250 / 500 / 1{,}000 on the same test set (labels saved, $< 1$ h)
+      \end{itemize}
+    \item Double sampling stopped at 45 min, still improving
+      \begin{itemize}
+        \item train 2--3 h, or sample 16--32 generators per profile
+      \end{itemize}
+    \item Rerun changed instances and training size at once
+      \begin{itemize}
+        \item ML gap / LPR gap used meanwhile; a learning curve would separate them
+      \end{itemize}
+    \item Cutting stock: price scale drift $\Rightarrow$ normalise predicted prices by $z(\pi)$
+    \item Cutting stock: staircase prices $\Rightarrow$ predict the step (classification)
+    \item One cutting stock family $\Rightarrow$ vary lengths, roll width, instance size
+  \end{itemize}
+\end{frame}
+
+\section{Conclusion}
+
+% ---------------------------------------------------------------------
+\begin{frame}{Conclusion}
+  \begin{itemize}
+    \item The replication works
+      \begin{itemize}
+        \item LPR 0.122\% vs 0.133\%; pre-population best (1.4 vs 1.0 iterations)
+        \item same ranking of methods as the paper
+      \end{itemize}
+    \item Learning helps in UC, less than in the paper
+      \begin{itemize}
+        \item NN and forest beat LPR: 2.6 vs 3.4 iterations
+        \item $\approx$ 20--25\% better than LPR instead of $\approx 3\times$: most likely training data
+      \end{itemize}
+    \item It depends on the problem's structure
+      \begin{itemize}
+        \item many columns per iteration (UC): learned prices pay off
+        \item one column per iteration (cutting stock): good bounds, but only reusing similar instances saves iterations
+      \end{itemize}
+  \end{itemize}
+\end{frame}
